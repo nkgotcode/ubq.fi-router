@@ -75,6 +75,50 @@ describe('worker Deno service routing', () => {
     expect(body).not.toContain('git-revision')
   })
 
+  test('does not append router revision footer to HEAD responses', async () => {
+    globalThis.fetch = (async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(null, {
+      headers: { 'content-type': 'text/html; charset=utf-8', 'content-length': '0' },
+    })) as typeof fetch
+
+    const res = await worker.fetch(new Request('https://work.ubq.fi/', { method: 'HEAD' }), {} as Env)
+
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-uos-router-revision')).toBe('local')
+    expect(res.headers.get('content-length')).toBe('0')
+    expect(await res.text()).toBe('')
+  })
+
+  test('does not append router revision footer to encoded HTML responses', async () => {
+    globalThis.fetch = (async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('<html><body>compressed upstream</body></html>', {
+      headers: { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': '43' },
+    })) as typeof fetch
+
+    const res = await worker.fetch(new Request('https://work.ubq.fi/'), {} as Env)
+    const body = await res.text()
+
+    expect(res.headers.get('x-uos-router-revision')).toBe('local')
+    expect(res.headers.get('content-encoding')).toBe('gzip')
+    expect(res.headers.get('content-length')).toBe('43')
+    expect(body).toBe('<html><body>compressed upstream</body></html>')
+    expect(body).not.toContain('git-revision')
+  })
+
+  test('does not append router revision footer to non-2xx HTML responses', async () => {
+    globalThis.fetch = (async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('<html><body>not found</body></html>', {
+      status: 404,
+      headers: { 'content-type': 'text/html', 'content-length': '35' },
+    })) as typeof fetch
+
+    const res = await worker.fetch(new Request('https://missing.ubq.fi/'), {} as Env)
+    const body = await res.text()
+
+    expect(res.status).toBe(404)
+    expect(res.headers.get('x-uos-router-revision')).toBe('local')
+    expect(res.headers.get('content-length')).toBe('35')
+    expect(body).toBe('<html><body>not found</body></html>')
+    expect(body).not.toContain('git-revision')
+  })
+
   test('passes Deno 2 missing-deployment responses through without Classic fallback', async () => {
     const targets: string[] = []
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {

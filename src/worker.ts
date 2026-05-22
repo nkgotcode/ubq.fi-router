@@ -248,6 +248,13 @@ async function proxy(request: Request, targetUrl: string, timeoutMs: number): Pr
   )
 }
 
+/**
+ * Adds router metadata to proxied app responses.
+ *
+ * Every response receives the router revision header for observability. HTML
+ * document responses additionally receive a tiny fixed footer that links to the
+ * inferred app repository/commit, but only when the body can be safely edited.
+ */
 async function decorateProxiedResponse(request: Request, response: Response): Promise<Response> {
   const withRevision = withRouterRevision(response)
   if (!shouldAppendRouterFooter(request, withRevision)) {
@@ -264,6 +271,10 @@ async function decorateProxiedResponse(request: Request, response: Response): Pr
   })
 }
 
+/**
+ * Guards footer injection so the router never mutates responses where body
+ * rewriting would be unsafe or semantically wrong.
+ */
 function shouldAppendRouterFooter(request: Request, response: Response): boolean {
   if (request.method === 'HEAD') return false
   const contentType = response.headers.get('content-type')?.toLowerCase() || ''
@@ -275,6 +286,13 @@ function shouldAppendRouterFooter(request: Request, response: Response): boolean
   return response.status >= 200 && response.status < 300
 }
 
+/**
+ * Inserts the router revision footer into an HTML document.
+ *
+ * If the app already renders a `#git-revision` anchor, only that anchor is
+ * populated to avoid duplicate UI. Otherwise, the footer is injected before the
+ * closing body tag when present, or appended to fragment-style HTML.
+ */
 function appendRouterFooter(html: string, request: Request): string {
   const footer = buildRouterFooter(request)
   const existingRevisionLink = /<a\b([^>]*\bid=["']git-revision["'][^>]*)>.*?<\/a>/is
@@ -289,6 +307,7 @@ function appendRouterFooter(html: string, request: Request): string {
   return `${html}${footer.block}`
 }
 
+/** Builds the deterministic footer markup used by all routed app pages. */
 function buildRouterFooter(request: Request): { link: string; block: string } {
   const revision = escapeHtml(ROUTER_REVISION)
   const displayRevision = escapeHtml(ROUTER_REVISION === 'local' ? ROUTER_REVISION : ROUTER_REVISION.slice(0, 7))
@@ -306,6 +325,7 @@ function buildRouterFooter(request: Request): { link: string; block: string } {
   }
 }
 
+/** Infers the Ubiquity app repository from the routed hostname. */
 function buildAppRepositoryUrl(request: Request): string {
   const hostname = new URL(request.url).hostname
   const subdomain = getSubdomainKey(hostname).replace(/^preview-/, '')
